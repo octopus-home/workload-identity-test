@@ -11,36 +11,35 @@ After git clone this repo, <span style='color: red;'><b>change the MySQL passwor
 script
 ---
 ```
-az aks create --resource-group=matt_learn --name=m01akscluster --attach-acr m01registry --dns-name-prefix=m01aksclusterkubernetes --generate-ssh-keys
-az aks show -g matt_learn -n m01akscluster
-az aks get-credentials --resource-group=matt_learn --name=m01akscluster
-az aks update  --resource-group matt_learn --name m01akscluster --enable-oidc-issuer --enable-workload-identity
-az aks show --name m01akscluster --resource-group matt_learn  --query oidcIssuerProfile.issuerUrl  --output tsv
+az aks create --resource-group=m01g --name=m01aks --attach-acr m01registry --dns-name-prefix=m01akskubernetes --generate-ssh-keys
+az aks show -g m01g -n m01aks
+az aks get-credentials --resource-group=m01g --name=m01aks --overwrite-existing
+az aks update  --resource-group m01g --name m01aks --enable-oidc-issuer --enable-workload-identity
+az aks show --name m01aks --resource-group m01g  --query oidcIssuerProfile.issuerUrl  --output tsv
 
-kubectl run workload-identity-redis--image=m01registry.azurecr.io/workload-identity:v0
+--https://eastasia.oic.prod-aks.azure.com/1c3c70bc-fa11-4e2f-a4dc-ca121a56746f/84e848d0-b59f-45ae-8036-e0dd55fda935/
 
-kubectl expose pod workload-identity-redis --type=LoadBalancer --port=80 --target-port=8080
+kubectl run workload-identity--image=m01registry.azurecr.io/workload-identity:v0
+
+kubectl expose pod workload-identity --type=LoadBalancer --port=80 --target-port=8080
 
 
 networkWatchers
 az group deployment list --resource-group NetworkWatcherRG --query "[?properties.targetResourceGroup=='NetworkWatcherRG'].{Name:name, Timestamp:properties.timestamp}"
 
-az acr login --name m01registry --resource-group matt_learn
+az acr login --name m01registry --resource-group m01g
 az acr repository delete --name m01registry --image workload-identity
 
-docker build -t m01registry.azurecr.io/workload-identity-redis .
-docker push m01registry.azurecr.io/workload-identity-redis
+docker build -t m01registry.azurecr.io/workload-identity .
+docker push m01registry.azurecr.io/workload-identity
 
 
-kubectl run workload-identity-redis --image=m01registry.azurecr.io/workload-identity-redis
-kubectl expose pod workload-identity-redis --type=LoadBalancer --port=80 --target-port=8080
+kubectl run workload-identity --image=m01registry.azurecr.io/workload-identity
+kubectl expose pod workload-identity --type=LoadBalancer --port=80 --target-port=8080
 
-kubectl run workload-identity-redis --image=m01registry.azurecr.io/workload-identity-redis --env="dbspn=726e2f44-b628-44c8-b726-720c29886427"
-kubectl patch pod workload-identity-redis -p '{"metadata":{"labels":{"azure.workload.identity/use":"true"}}}'
+kubectl run workload-identity --image=m01registry.azurecr.io/workload-identity --env="dbspn=726e2f44-b628-44c8-b726-720c29886427"
+kubectl patch pod workload-identity -p '{"metadata":{"labels":{"azure.workload.identity/use":"true"}}}'
 
-
-
-https://eastasia.oic.prod-aks.azure.com/0044550f-19ec-4c35-9c61-994af34191fe/6fb7205b-48c0-43be-a9e0-228275e67bbb/
 
 cat <<EOF | kubectl apply -f -
 apiVersion: v1
@@ -57,25 +56,42 @@ cat <<EOF | kubectl apply -f -
 apiVersion: v1
 kind: Pod
 metadata:
-  name: workload-identity-redis
+  name: workload-identity
   namespace: default
   labels:
     azure.workload.identity/use: "true"
 spec:
   serviceAccountName: workload-identity-sa
   containers:
-    - image: m01registry.azurecr.io/workload-identity-redis
-      name: workload-identity-redis
+    - image: m01registry.azurecr.io/workload-identity
+      name: workload-identity
       env:
       - name: dbspn
         value: 726e2f44-b628-44c8-b726-720c29886427
 EOF
 
-kubectl expose pod workload-identity-redis --type=LoadBalancer --port=80 --target-port=8080
+kubectl expose pod workload-identity --type=LoadBalancer --port=80 --target-port=8080
 
-"metadata":{"annotations":{},"labels":{"azure.workload.identity/use":"true"},"name":"workload-identity-redis","namespace":"default"}
+"metadata":{"annotations":{},"labels":{"azure.workload.identity/use":"true"},"name":"workload-identity","namespace":"default"}
 
 kubectl exec -it workload-identity --namespace=default -- /bin/bash
 ```
 other
 ---
+
+
+$oidForMI
+az vm show -g m01g -n m01vm --query identity.principalId -o tsv   
+6c1cf644-3cb9-4f85-8ceb-7c7db7bd1eb8
+
+$serverSPOID
+az ad sp list --filter "displayName eq 'm01aadapp'" --query '[0].id' -o tsv
+e57d1c40-07c2-4583-a865-622984a753ed
+
+
+https://learn.microsoft.com/en-us/entra/identity/managed-identities-azure-resources/assign-app-role-managed-identity-azure-cli?wt.mc_id=knowledgesearch_inproduct_copilot-in-azure#assign-a-managed-identity-access-to-another-application's-app-role-using-cli
+az rest -m POST -u https://graph.microsoft.com/v1.0/servicePrincipals/$oidForMI/appRoleAssignments -b "{\"principalId\": \"$oidForMI\", \"resourceId\": \"$serverSPOID\",\"appRoleId\": \"$roleguid\"}"
+
+
+az rest -m POST -u https://graph.microsoft.com/v1.0/servicePrincipals/6c1cf644-3cb9-4f85-8ceb-7c7db7bd1eb8/appRoleAssignments -b "{\"principalId\": \"6c1cf644-3cb9-4f85-8ceb-7c7db7bd1eb8\", \"resourceId\": \"e57d1c40-07c2-4583-a865-622984a753ed\",\"appRoleId\": \"3576a631-74e7-4b55-bd78-9e4a0dd092ca\"}"
+

@@ -1,47 +1,32 @@
 package com.matt.test.workload_identity.controllers;
 
+import com.azure.core.credential.AccessToken;
+import com.azure.core.credential.TokenRequestContext;
+import com.azure.identity.DefaultAzureCredential;
+import com.azure.identity.DefaultAzureCredentialBuilder;
+import com.azure.security.keyvault.secrets.SecretClient;
+import com.azure.security.keyvault.secrets.SecretClientBuilder;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import lombok.extern.slf4j.Slf4j;
-import org.redisson.api.RBucket;
-import org.redisson.api.RedissonClient;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.util.Map;
 
 @RestController
 @Slf4j
 public class WebController {
-    @Autowired
-    private StringRedisTemplate template;
-    @Autowired
-    private RedissonClient redissonClient;
 
     @GetMapping("/hello")
     public String hello(String msg) {
         return "hello " + msg;
-    }
-
-    @PostMapping("/add")
-    public String add(String key, String value) {
-        log.info("key:{}, value:{}", key, value);
-        ValueOperations<String, String> operations = template.opsForValue();
-        operations.set(key, value);
-        return "success";
-    }
-
-    @GetMapping("/get")
-    public String get(String key) {
-        log.info("key {}", key);
-        ValueOperations<String, String> operations = template.opsForValue();
-        String value = operations.get(key);
-        return value;
     }
 
     @GetMapping("/env")
@@ -57,29 +42,60 @@ public class WebController {
         return mapper.writeValueAsString(envMap);
     }
 
+    @GetMapping("/token")
+    public String token() {
 
-    @PostMapping("/redisson")
-    public String redisson(String key, String value) {
-        log.info("key:{}, value:{}", key, value);
+        DefaultAzureCredential credential = new DefaultAzureCredentialBuilder().build();
+        AccessToken tokenSync = credential.getTokenSync(new TokenRequestContext().addScopes("api://c5a48682-dbbe-482e-8064-577cfda906ec/.default"));
+        log.info(tokenSync.getToken());
+        String token = tokenSync.getToken();
+        HttpClient client = HttpClient.newHttpClient();
 
-        RBucket<String> bucket = redissonClient.getBucket(key);
-        bucket.set(value);
+        // 构建 GET 请求
+        HttpRequest request = HttpRequest.newBuilder().uri(URI.create("https://m01apim.azure-api.net/get"))
+                .setHeader("Authorization", "Bearer " + token).GET().build();
 
-        System.out.println("Value of mykey: " + bucket.get());
+        // 发送请求并获取响应
+        HttpResponse<String> response = null;
+        try {
+            response = client.send(request, HttpResponse.BodyHandlers.ofString());
+        } catch (IOException e) {
+            throw new RuntimeException(e);
+        } catch (InterruptedException e) {
+            throw new RuntimeException(e);
+        }
 
-        return "success";
+        // 打印响应状态码和内容
+        System.out.println("Status code: " + response.statusCode());
+        System.out.println("Response body:\n" + response.body());
+
+        return response.body();
     }
 
-    @GetMapping("/redissonGet")
-    public String redissonGet(String key) {
-        log.info("key:{}", key);
 
-        RBucket<String> bucket = redissonClient.getBucket(key);
+    @GetMapping("/getSecret")
+    public String getSecret(String key) {
 
-        System.out.println("Value of " + key + ": " + bucket.get());
+        SecretClient client = new SecretClientBuilder()
+                .vaultUrl("https://m01keyvault.vault.azure.net/")
+                .credential(new DefaultAzureCredentialBuilder().workloadIdentityClientId("c5a48682-dbbe-482e-8064-577cfda906ec").build())
+                .buildClient();
 
-        return bucket.get();
+        String secretValue = client.getSecret(key).getValue();
+        System.out.println("Secret value: " + secretValue);
+        return secretValue;
     }
 
+    @GetMapping("/setSecret")
+    public String setSecret(String key, String secretValue) {
+
+        SecretClient client = new SecretClientBuilder()
+                .vaultUrl("https://m01keyvault.vault.azure.net/")
+                .credential(new DefaultAzureCredentialBuilder().workloadIdentityClientId("c5a48682-dbbe-482e-8064-577cfda906ec").build())
+                .buildClient();
+
+        client.setSecret(key, secretValue);
+        return "ok";
+    }
 
 }

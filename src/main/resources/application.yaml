@@ -1,18 +1,6 @@
 spring:
   application:
     name: workload-identity
-  data:
-    redis:
-      host: m01redis.redis.cache.windows.net
-      port: 6380
-      azure:
-        passwordless-enabled: true
-      ssl:
-        enabled: true
-  cloud:
-    azure:
-      credential:
-        client-id: c8c406a9-bfdd-45d9-84af-df9dc55be555
 
 logging:
   level:
